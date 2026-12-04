@@ -10,14 +10,15 @@ from uuid import uuid4
 from src.config import PipelineSettings
 from src.logs import setup_logging
 from src.services.pipeline import create_broker, publish_file
+from src.services.version import get_version
+from src.telemetry import setup_telemetry, shutdown_telemetry
 
 logger = logging.getLogger(__name__)
 
 
-async def run(
-    source: Path, run_id: str, settings: PipelineSettings, confirms: Path | None = None
+async def _publish_batch(
+    source: Path, run_id: str, settings: PipelineSettings, confirms: Path | None
 ) -> None:
-    """Отправить файл в очередь и вывести статистику публикации."""
     output = confirms.open("x") if confirms is not None else nullcontext()
     with output as stream:
 
@@ -31,6 +32,25 @@ async def run(
         "Batch completed",
         extra={"fields": {"event": "batch_completed", **result.model_dump()}},
     )
+
+
+async def run(
+    source: Path, run_id: str, settings: PipelineSettings, confirms: Path | None = None
+) -> None:
+    """Отправить файл в очередь и вывести статистику публикации."""
+    version = get_version(Path(__file__).resolve().parents[1] / "pyproject.toml")
+    telemetry = setup_telemetry(
+        "source",
+        version.version,
+        os.getenv("ENVIRONMENT", "development"),
+        settings.inference_seconds,
+        settings.queue,
+        settings.queue_capacity,
+    )
+    try:
+        await _publish_batch(source, run_id, settings, confirms)
+    finally:
+        shutdown_telemetry(telemetry)
 
 
 def main() -> None:

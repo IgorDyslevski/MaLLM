@@ -13,7 +13,10 @@ from types import TracebackType
 from uuid import uuid4
 
 from fastapi import Request, Response
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import ValidationError
+
+from src.telemetry import current_trace_fields, get_tracer, record_http_request
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +82,7 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
             "request_id": request_id.get(),
+            **current_trace_fields(),
             **getattr(record, "fields", {}),
             "service": self.service,
             "env": self.env,
@@ -114,7 +118,9 @@ def setup_logging(level: str, service: str = "api", env: str = "development") ->
         value
         for key, value in os.environ.items()
         if value
-        and any(part in key.upper() for part in ("PASSWORD", "SECRET", "TOKEN"))
+        and any(
+            part in key.upper() for part in ("PASSWORD", "SECRET", "TOKEN", "API_KEY")
+        )
     )
     handler = logging.StreamHandler(sys.stdout)
     handler.setLevel(level)
@@ -130,23 +136,52 @@ def setup_logging(level: str, service: str = "api", env: str = "development") ->
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 
 
+async def _call_traced_request(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+    identifier: str,
+) -> Response:
+    if request.url.path in ("/healthz", "/api/v1/health"):
+        return await call_next(request)
+    route_template = getattr(request.scope.get("route"), "path", request.url.path)
+    with get_tracer().start_as_current_span(
+        f"{request.method} {route_template}",
+        kind=SpanKind.SERVER,
+        attributes={
+            "http.request.method": request.method,
+            "http.route": route_template,
+            "mallm.request_id": identifier,
+        },
+    ) as span:
+        response = await call_next(request)
+        resolved_route = getattr(request.scope.get("route"), "path", "unmatched")
+        span.set_attribute("http.route", resolved_route)
+        span.set_attribute("http.response.status_code", response.status_code)
+        if response.status_code >= 500:
+            span.set_status(Status(StatusCode.ERROR, f"HTTP {response.status_code}"))
+        return response
+
+
 async def log_requests(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
     """Присвоить запросу request_id и залогировать итог его обработки."""
-    token = request_id.set(request.headers.get("X-Request-ID") or uuid4().hex)
+    identifier = request.headers.get("X-Request-ID") or uuid4().hex
+    token = request_id.set(identifier)
     started = perf_counter()
     try:
-        response = await call_next(request)
+        response = await _call_traced_request(request, call_next, identifier)
     finally:
-        identifier = request_id.get()
         request_id.reset(token)
+    duration_seconds = perf_counter() - started
     response.headers["X-Request-ID"] = identifier
-    level = (
-        logging.DEBUG
-        if request.url.path in ("/healthz", "/api/v1/health")
-        else logging.INFO
-    )
+    is_health = request.url.path in ("/healthz", "/api/v1/health")
+    if not is_health:
+        resolved_route = getattr(request.scope.get("route"), "path", "unmatched")
+        record_http_request(
+            request.method, resolved_route, response.status_code, duration_seconds
+        )
+    level = logging.DEBUG if is_health else logging.INFO
     logger.log(
         level,
         "request completed",
@@ -156,7 +191,7 @@ async def log_requests(
                 "method": request.method,
                 "path": request.url.path,
                 "status_code": response.status_code,
-                "duration_ms": round((perf_counter() - started) * 1000, 2),
+                "duration_ms": round(duration_seconds * 1000, 2),
             }
         },
     )

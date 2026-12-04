@@ -3,10 +3,13 @@ import logging
 import tempfile
 from importlib.metadata import version as package_version
 from pathlib import Path
+from uuid import uuid4
 
 import mlflow.pyfunc
 import pandas as pd
+import torch
 from mlflow.artifacts import download_artifacts
+from mlflow.exceptions import MlflowException
 from mlflow.models import ModelSignature
 from mlflow.pyfunc import PyFuncModel, PythonModelContext
 from mlflow.tracking import MlflowClient
@@ -21,8 +24,12 @@ from src.schemas import (
     RegisteredVersion,
     RegistryConfig,
     RegistryResult,
+    TokenizerConfig,
+    TrainingPoint,
+    TransformerConfig,
 )
 from src.services.inference import process
+from src.services.language_model import TransformerLanguageModel
 from src.services.registered_model import RegisteredLanguageModel
 
 logger = logging.getLogger(__name__)
@@ -117,6 +124,103 @@ def register_version(
         run_id=source.run_id,
         variant=source.name,
         model_uri=f"models:/{config.name}/{registered.version}",
+    )
+
+
+def parse_model_ref(model_uri: str) -> tuple[str, str, str | None]:
+    """Разобрать URI models:/name@alias или models:/name/version."""
+    if not model_uri.startswith("models:/"):
+        raise ValueError("Ожидается URI models:/name/version или models:/name@alias")
+    selection = model_uri.removeprefix("models:/")
+    if "@" in selection:
+        name, alias = selection.split("@", 1)
+        return name, alias, None
+    name, version = selection.split("/", 1)
+    return name, "direct", version
+
+
+def resolve_model_metadata(client: MlflowClient, model_uri: str) -> tuple[str, str]:
+    """Вернуть пару (alias, version) зарегистрированной модели для телеметрии."""
+    name, alias, version = parse_model_ref(model_uri)
+    if version is not None:
+        return alias, version
+    try:
+        resolved = client.get_model_version_by_alias(name, alias)
+    except (MlflowException, AttributeError, RuntimeError):
+        return alias, "unknown"
+    raw_version = getattr(resolved, "version", None)
+    return alias, str(raw_version) if isinstance(raw_version, str | int) else "unknown"
+
+
+def _seed_experiment_runs(
+    client: MlflowClient, model_name: str, directory: Path
+) -> ExperimentResult:
+    experiment = client.get_experiment_by_name(f"{model_name}-bootstrap")
+    experiment_id = (
+        experiment.experiment_id
+        if experiment is not None
+        else client.create_experiment(f"{model_name}-bootstrap")
+    )
+    chars = sorted(set("0123456789+-*/=? Whatis\n"))
+    runs: list[ExperimentRunResult] = []
+    torch.manual_seed(42)
+    for variant, layers in (("baseline", 2), ("compact-2-layers", 1)):
+        run = client.create_run(experiment_id)
+        variant_dir = directory / variant
+        variant_dir.mkdir(parents=True, exist_ok=True)
+        config = TransformerConfig(block_size=32, n_embd=16, n_head=2, n_layer=layers)
+        model = TransformerLanguageModel(config, len(chars))
+        torch.save(model.state_dict(), variant_dir / "weights.pt")
+        (variant_dir / "config.json").write_text(
+            config.model_dump_json(), encoding="utf-8"
+        )
+        (variant_dir / "tokenizer.json").write_text(
+            TokenizerConfig(chars=chars).model_dump_json(), encoding="utf-8"
+        )
+        client.log_artifacts(run.info.run_id, str(variant_dir), "model")
+        client.set_terminated(run.info.run_id)
+        runs.append(
+            ExperimentRunResult(
+                name=variant,
+                run_id=run.info.run_id,
+                artifact_uri=run.info.artifact_uri,
+                parameter_count=sum(p.numel() for p in model.parameters()),
+                training_seconds=0.0,
+                metrics=TrainingPoint(
+                    step=1,
+                    train_loss=1.0,
+                    val_loss=1.0,
+                    val_accuracy=0.5,
+                    val_perplexity=3.0,
+                    val_tokens=16,
+                ),
+            )
+        )
+    return ExperimentResult(
+        experiment_id=experiment_id,
+        suite_id="bootstrap",
+        training_rows=10,
+        validation_rows=2,
+        runs=runs,
+    )
+
+
+def ensure_default_models(client: MlflowClient, model_name: str = "MaLLM") -> None:
+    """Создать начальные версии MaLLM и alias champion, если реестр пуст."""
+    try:
+        client.get_model_version_by_alias(model_name, "champion")
+    except MlflowException:
+        with tempfile.TemporaryDirectory() as directory:
+            experiments = _seed_experiment_runs(client, model_name, Path(directory))
+            config = RegistryConfig(
+                name=model_name,
+                results_file=Path(directory) / "results.json",
+            )
+            register_models(config, experiments, client, uuid4().hex)
+        return
+    logger.info(
+        "Registered model alias already exists",
+        extra={"fields": {"event": "model_bootstrap_skipped", "model": model_name}},
     )
 
 
