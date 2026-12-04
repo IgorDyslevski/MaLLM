@@ -42,6 +42,7 @@ training = [
 ]
 pipeline = [
     "faststream[rabbit]>=0.6,<0.7",
+    "opentelemetry-exporter-otlp-proto-http==1.45.1",
 ]
 
 [tool.uv.sources]

@@ -1,0 +1,249 @@
+{
+  "uid": "mallm-pipeline",
+  "title": "Конвейер",
+  "tags": ["mallm", "observability"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "Сервис",
+        "type": "custom",
+        "query": "api,worker,source",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".+"
+      },
+      {
+        "name": "worker_instance",
+        "label": "Экземпляр воркера",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(mallm_worker_tasks_total, service_instance_id)",
+          "refId": "StandardVariableQuery"
+        },
+        "includeAll": true,
+        "multi": true,
+        "refresh": 2,
+        "sort": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Глубина очереди и лимит x-max-length",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "Лимит очереди (x-max-length)"},
+            "properties": [
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "red"}},
+              {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 6]}},
+              {"id": "custom.fillOpacity", "value": 0}
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(rabbitmq_queue_messages_ready{queue=\"mallm.inference\"})",
+          "legendFormat": "Ready в очереди"
+        },
+        {
+          "refId": "B",
+          "expr": "max(rabbitmq_queue_messages_unacked{queue=\"mallm.inference\"})",
+          "legendFormat": "Unacked в работе"
+        },
+        {
+          "refId": "C",
+          "expr": "max(mallm_queue_capacity_ratio{queue=\"mallm.inference\"})",
+          "legendFormat": "Лимит очереди (x-max-length)"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Скорость источника и пропускная способность воркеров",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(mallm_source_published_total[30s]))",
+          "legendFormat": "Источник (публикация)"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(mallm_worker_tasks_total{outcome=\"ok\"}[30s]))",
+          "legendFormat": "Воркеры (суммарно)"
+        },
+        {
+          "refId": "C",
+          "expr": "sum by (service_instance_id) (rate(mallm_worker_tasks_total{outcome=\"ok\", service_instance_id=~\"$worker_instance\"}[30s]))",
+          "legendFormat": "Воркер {{service_instance_id}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Латентность p50 / p95 / p99 (Inference и HTTP API)",
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(mallm_inference_duration_seconds_bucket{service_instance_id=~\"$worker_instance\"}[1m])))",
+          "legendFormat": "Inference p50",
+          "exemplar": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(mallm_inference_duration_seconds_bucket{service_instance_id=~\"$worker_instance\"}[1m])))",
+          "legendFormat": "Inference p95",
+          "exemplar": true
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(mallm_inference_duration_seconds_bucket{service_instance_id=~\"$worker_instance\"}[1m])))",
+          "legendFormat": "Inference p99",
+          "exemplar": true
+        },
+        {
+          "refId": "D",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(mallm_http_request_duration_seconds_bucket[1m])))",
+          "legendFormat": "API p95"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Память процессов (RSS)",
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "mallm_process_memory_rss_bytes{service_name=~\"$service\"}",
+          "legendFormat": "{{service_name}} ({{service_instance_id}})"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Доля HTTP 503",
+      "gridPos": {"x": 0, "y": 16, "w": 8, "h": 7},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(mallm_http_requests_total{status_code=\"503\"}[1m])) / clamp_min(sum(rate(mallm_http_requests_total[1m])), 1e-9)",
+          "legendFormat": "Доля 503"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Отказы брокера источнику и рост DLQ",
+      "gridPos": {"x": 8, "y": 16, "w": 8, "h": 7},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(mallm_source_rejections_total[30s]))",
+          "legendFormat": "Отказы брокера (nack/s)"
+        },
+        {
+          "refId": "B",
+          "expr": "max(rabbitmq_queue_messages_ready{queue=\"mallm.inference.dlq\"})",
+          "legendFormat": "Сообщений в DLQ"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(mallm_worker_tasks_total{outcome=\"dlq\"}[1m]))",
+          "legendFormat": "Переводы в DLQ (/s)"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "logs",
+      "title": "Последние ошибки и предупреждения из логов",
+      "gridPos": {"x": 16, "y": 16, "w": 8, "h": 7},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "dedupStrategy": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service=~\"$service\", level=~\"ERROR|WARNING\"}"
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,8 @@
+name: mallm
+
+include:
+  - observability/compose.yaml
+
 services:
   rabbitmq:
     image: rabbitmq:4.1-management-alpine
@@ -51,7 +56,17 @@ services:
       - DATABASE__USERNAME=${POSTGRES_USER:-postgres}
       - DATABASE__PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       - DATABASE__DATABASE_NAME=${POSTGRES_DB:-mallm}
-      - LOG_LEVEL=INFO
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - OTEL_SDK_DISABLED=${OTEL_SDK_DISABLED:-false}
+      - OTEL_SERVICE_NAME=api
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_TRACES_SAMPLER=${OTEL_TRACES_SAMPLER:-always_on}
+      - AGENT_BASE_URL=${AGENT_BASE_URL:-https://api.openai.com/v1}
+      - AGENT_API_KEY=${AGENT_API_KEY:-}
+      - AGENT_MODEL=${AGENT_MODEL:-gpt-4o-mini}
+      - AGENT_TIMEOUT_SECONDS=${AGENT_TIMEOUT_SECONDS:-30}
+      - AGENT_MAX_STEPS=${AGENT_MAX_STEPS:-5}
     ports:
       - "8000:8000"
     depends_on:
@@ -83,12 +98,26 @@ services:
       - DATABASE__USERNAME=${POSTGRES_USER:-postgres}
       - DATABASE__PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       - DATABASE__DATABASE_NAME=${POSTGRES_DB:-mallm}
-      - LOG_LEVEL=INFO
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - OTEL_SDK_DISABLED=${OTEL_SDK_DISABLED:-false}
+      - OTEL_SERVICE_NAME=api
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_TRACES_SAMPLER=${OTEL_TRACES_SAMPLER:-always_on}
+      - AGENT_BASE_URL=${AGENT_BASE_URL:-https://api.openai.com/v1}
+      - AGENT_API_KEY=${AGENT_API_KEY:-}
+      - AGENT_MODEL=${AGENT_MODEL:-gpt-4o-mini}
+      - AGENT_TIMEOUT_SECONDS=${AGENT_TIMEOUT_SECONDS:-30}
+      - AGENT_MAX_STEPS=${AGENT_MAX_STEPS:-5}
       - MLFLOW_ENABLE_ARTIFACTS_PROGRESS_BAR=false
       - MLFLOW_DISABLE_AGENT_HINT=true
       - OMP_NUM_THREADS=1
       - PIPELINE_TRACKING_URI=http://mlflow:5000
       - PIPELINE_MODEL_URI=${MLFLOW_MODEL_URI:-models:/MaLLM@champion}
+      - OTEL_SDK_DISABLED=${OTEL_SDK_DISABLED:-false}
+      - OTEL_SERVICE_NAME=worker
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_TRACES_SAMPLER=${OTEL_TRACES_SAMPLER:-always_on}
     depends_on:
       postgres:
         condition: service_healthy
@@ -96,6 +125,8 @@ services:
         condition: service_healthy
       mlflow:
         condition: service_healthy
+      model-init:
+        condition: service_completed_successfully
 
   source:
     build:
@@ -104,16 +135,42 @@ services:
     profiles: ["batch"]
     command: ["python", "-m", "src.batch_source", "--input", "/inputs/generation.jsonl"]
     environment:
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
       - PIPELINE_RABBIT_URL=amqp://guest:guest@rabbitmq:5672/
       - PIPELINE_QUEUE=${PIPELINE_QUEUE:-mallm.inference}
       - PIPELINE_QUEUE_CAPACITY=${PIPELINE_QUEUE_CAPACITY:-50}
       - PIPELINE_PREFETCH_COUNT=${PIPELINE_PREFETCH_COUNT:-1}
       - PIPELINE_INFERENCE_SECONDS=${PIPELINE_INFERENCE_SECONDS:-0.2}
       - PIPELINE_RETRY_SECONDS=${PIPELINE_RETRY_SECONDS:-0.1}
+      - OTEL_SDK_DISABLED=${OTEL_SDK_DISABLED:-false}
+      - OTEL_SERVICE_NAME=source
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_TRACES_SAMPLER=${OTEL_TRACES_SAMPLER:-always_on}
     volumes:
       - ./examples:/inputs:ro
     depends_on:
       rabbitmq:
+        condition: service_healthy
+
+  model-init:
+    build:
+      context: .
+      target: runtime
+    environment:
+      - LOG_LEVEL=WARNING
+      - MLFLOW_ENABLE_ARTIFACTS_PROGRESS_BAR=false
+      - MLFLOW_DISABLE_AGENT_HINT=true
+      - OMP_NUM_THREADS=1
+    command:
+      - python
+      - -c
+      - |
+        from mlflow.tracking import MlflowClient
+        from src.services.model_registry import ensure_default_models
+        ensure_default_models(MlflowClient('http://mlflow:5000', 'http://mlflow:5000'))
+    depends_on:
+      mlflow:
         condition: service_healthy
 
   mlflow-postgres:
