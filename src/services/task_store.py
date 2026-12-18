@@ -4,6 +4,7 @@ from psycopg.types.json import Jsonb
 
 from src.config import DatabaseSettings
 from src.schemas import (
+    SimilarTaskMatch,
     StoredTaskResult,
     TaskResult,
     TrainingFeedbackInput,
@@ -22,6 +23,25 @@ async def connect(settings: DatabaseSettings) -> AsyncConnection:
         dbname=settings.database_name,
         connect_timeout=5,
     )
+
+
+async def _ensure_vector_store(conn: AsyncConnection) -> None:
+    await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+    await conn.execute("""
+        CREATE TABLE IF NOT EXISTS task_embeddings (
+            task_id text PRIMARY KEY REFERENCES inference_results(task_id)
+                ON DELETE CASCADE,
+            prompt text NOT NULL,
+            model text NOT NULL,
+            embedding vector NOT NULL,
+            created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+        )
+    """)
+
+
+def format_vector(values: list[float]) -> str:
+    """Отформатировать вектор в строковый литерал pgvector."""
+    return "[" + ",".join(f"{value:.8g}" for value in values) + "]"
 
 
 async def initialize_tables(settings: DatabaseSettings) -> None:
@@ -58,6 +78,7 @@ async def initialize_tables(settings: DatabaseSettings) -> None:
                 created_at timestamptz NOT NULL DEFAULT clock_timestamp()
             )
         """)
+        await _ensure_vector_store(conn)
 
 
 async def save_result(
@@ -222,12 +243,12 @@ async def list_training_samples(
     return TrainingFeedbackList(total=int(count_row[0]), samples=samples)
 
 
-async def list_recent_inference_results(
-    settings: DatabaseSettings, limit: int = 100
+async def list_unembedded_tasks(
+    settings: DatabaseSettings, model: str, limit: int = 100
 ) -> list[StoredTaskResult]:
-    """Вернуть последние выполненные задачи из inference_results с непустым prompt."""
+    """Вернуть последние задачи без сохранённого эмбеддинга для заданной модели."""
     with get_tracer().start_as_current_span(
-        "db.list_recent_inference_results",
+        "db.list_unembedded_tasks",
         kind=SpanKind.CLIENT,
         attributes={"db.system": "postgresql"},
     ):
@@ -236,14 +257,17 @@ async def list_recent_inference_results(
                 """ALTER TABLE inference_results
                    ADD COLUMN IF NOT EXISTS prompt text NOT NULL DEFAULT ''"""
             )
+            await _ensure_vector_store(conn)
             cur = await conn.execute(
-                """SELECT task_id, prompt, outcome->>'text',
-                          processing_seconds, completed_at::text
-                   FROM inference_results
-                   WHERE prompt <> ''
-                   ORDER BY completed_at DESC
+                """SELECT r.task_id, r.prompt, r.outcome->>'text',
+                          r.processing_seconds, r.completed_at::text
+                   FROM inference_results r
+                   LEFT JOIN task_embeddings e
+                       ON e.task_id = r.task_id AND e.model = %s
+                   WHERE r.prompt <> '' AND e.task_id IS NULL
+                   ORDER BY r.completed_at DESC
                    LIMIT %s""",
-                (limit,),
+                (model, limit),
             )
             rows = await cur.fetchall()
     return [
@@ -253,6 +277,87 @@ async def list_recent_inference_results(
             text=str(row[2]),
             processing_seconds=float(row[3]),
             completed_at=str(row[4]),
+        )
+        for row in rows
+    ]
+
+
+async def save_task_embeddings(
+    settings: DatabaseSettings,
+    items: list[tuple[str, str, list[float]]],
+    model: str,
+) -> None:
+    """Сохранить или обновить эмбеддинги задач в таблице task_embeddings."""
+    if not items:
+        return
+    with get_tracer().start_as_current_span(
+        "db.save_task_embeddings",
+        kind=SpanKind.CLIENT,
+        attributes={"db.system": "postgresql", "db.batch.size": len(items)},
+    ):
+        async with await connect(settings) as conn:
+            await _ensure_vector_store(conn)
+            for task_id, prompt, embedding in items:
+                await conn.execute(
+                    """INSERT INTO task_embeddings (task_id, prompt, model, embedding)
+                       VALUES (%s, %s, %s, %s::vector)
+                       ON CONFLICT (task_id) DO UPDATE SET
+                           prompt = EXCLUDED.prompt,
+                           model = EXCLUDED.model,
+                           embedding = EXCLUDED.embedding,
+                           created_at = clock_timestamp()""",
+                    (task_id, prompt, model, format_vector(embedding)),
+                )
+
+
+async def search_task_embeddings(
+    settings: DatabaseSettings,
+    query_embedding: list[float],
+    model: str,
+    exclude_task_id: str | None = None,
+    top_k: int = 5,
+) -> list[SimilarTaskMatch]:
+    """Найти ближайшие задачи по косинусному сходству в pgvector."""
+    if top_k <= 0:
+        return []
+    vector_literal = format_vector(query_embedding)
+    with get_tracer().start_as_current_span(
+        "db.search_task_embeddings",
+        kind=SpanKind.CLIENT,
+        attributes={"db.system": "postgresql"},
+    ):
+        async with await connect(settings) as conn:
+            await _ensure_vector_store(conn)
+            cur = await conn.execute(
+                """SELECT r.task_id,
+                          r.prompt,
+                          r.outcome->>'text',
+                          f.corrected_response,
+                          1 - (e.embedding <=> %s::vector) AS score
+                   FROM task_embeddings e
+                   JOIN inference_results r ON r.task_id = e.task_id
+                   LEFT JOIN training_feedback f ON f.task_id = r.task_id
+                   WHERE e.model = %s
+                     AND (%s::text IS NULL OR r.task_id <> %s::text)
+                   ORDER BY e.embedding <=> %s::vector ASC
+                   LIMIT %s""",
+                (
+                    vector_literal,
+                    model,
+                    exclude_task_id,
+                    exclude_task_id,
+                    vector_literal,
+                    top_k,
+                ),
+            )
+            rows = await cur.fetchall()
+    return [
+        SimilarTaskMatch(
+            task_id=str(row[0]),
+            prompt=str(row[1]),
+            model_response=str(row[2]),
+            corrected_response=None if row[3] is None else str(row[3]),
+            score=max(0.0, round(float(row[4]), 4)),
         )
         for row in rows
     ]

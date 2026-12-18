@@ -159,7 +159,7 @@ async def _run_agent_steps(
         )
         for call in assistant.tool_calls:
             arguments, output = await execute_tool(
-                call.function.name, call.function.arguments, database
+                call.function.name, call.function.arguments, database, settings
             )
             traces.append(
                 AgentToolTrace(

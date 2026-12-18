@@ -60,5 +60,8 @@ class AgentSettings(BaseSettings):
     base_url: str = Field(default="https://api.openai.com/v1", min_length=1)
     api_key: str = Field(default="", repr=False)
     model: str = Field(default="gpt-4o-mini", min_length=1)
+    embedding_model: str = Field(
+        default="nvidia/nemotron-3.5-embed-1b:free", min_length=1
+    )
     timeout_seconds: float = Field(default=30.0, gt=0)
     max_steps: int = Field(default=8, ge=1, le=15)

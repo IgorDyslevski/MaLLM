@@ -19,7 +19,7 @@ services:
     restart: unless-stopped
 
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:0.8.7-pg16
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -65,6 +65,7 @@ services:
       - AGENT_BASE_URL=${AGENT_BASE_URL:-https://api.openai.com/v1}
       - AGENT_API_KEY=${AGENT_API_KEY:-}
       - AGENT_MODEL=${AGENT_MODEL:-gpt-4o-mini}
+      - AGENT_EMBEDDING_MODEL=${AGENT_EMBEDDING_MODEL:-nvidia/nemotron-3.5-embed-1b:free}
       - AGENT_TIMEOUT_SECONDS=${AGENT_TIMEOUT_SECONDS:-30}
       - AGENT_MAX_STEPS=${AGENT_MAX_STEPS:-5}
     ports:
@@ -107,6 +108,7 @@ services:
       - AGENT_BASE_URL=${AGENT_BASE_URL:-https://api.openai.com/v1}
       - AGENT_API_KEY=${AGENT_API_KEY:-}
       - AGENT_MODEL=${AGENT_MODEL:-gpt-4o-mini}
+      - AGENT_EMBEDDING_MODEL=${AGENT_EMBEDDING_MODEL:-nvidia/nemotron-3.5-embed-1b:free}
       - AGENT_TIMEOUT_SECONDS=${AGENT_TIMEOUT_SECONDS:-30}
       - AGENT_MAX_STEPS=${AGENT_MAX_STEPS:-5}
       - MLFLOW_ENABLE_ARTIFACTS_PROGRESS_BAR=false

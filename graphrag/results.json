@@ -1,0 +1,426 @@
+{
+  "total_queries": 2556,
+  "primary_k": 6,
+  "null_vec_threshold": 0.535,
+  "eval_seconds": 88.33,
+  "points": [
+    {
+      "method": "vector",
+      "label": "Vector RAG (baseline)",
+      "k": 2,
+      "recall": 0.3794,
+      "mrr": 0.7408,
+      "hit": 0.7845,
+      "full_hit": 0.0687,
+      "avg_tokens": 770.1,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "vector",
+      "label": "Vector RAG (baseline)",
+      "k": 4,
+      "recall": 0.4904,
+      "mrr": 0.7766,
+      "hit": 0.8767,
+      "full_hit": 0.1623,
+      "avg_tokens": 1542.6,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "vector",
+      "label": "Vector RAG (baseline)",
+      "k": 6,
+      "recall": 0.5799,
+      "mrr": 0.7901,
+      "hit": 0.9202,
+      "full_hit": 0.2621,
+      "avg_tokens": 2316.7,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "vector",
+      "label": "Vector RAG (baseline)",
+      "k": 10,
+      "recall": 0.6745,
+      "mrr": 0.7992,
+      "hit": 0.9574,
+      "full_hit": 0.3778,
+      "avg_tokens": 3868.3,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "vector_diverse",
+      "label": "Vector RAG (unique docs)",
+      "k": 2,
+      "recall": 0.4706,
+      "mrr": 0.7639,
+      "hit": 0.8306,
+      "full_hit": 0.1743,
+      "avg_tokens": 768.6,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "vector_diverse",
+      "label": "Vector RAG (unique docs)",
+      "k": 4,
+      "recall": 0.647,
+      "mrr": 0.7954,
+      "hit": 0.9339,
+      "full_hit": 0.3614,
+      "avg_tokens": 1526.5,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "vector_diverse",
+      "label": "Vector RAG (unique docs)",
+      "k": 6,
+      "recall": 0.7358,
+      "mrr": 0.8008,
+      "hit": 0.9632,
+      "full_hit": 0.4816,
+      "avg_tokens": 2280.9,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "vector_diverse",
+      "label": "Vector RAG (unique docs)",
+      "k": 10,
+      "recall": 0.8363,
+      "mrr": 0.8045,
+      "hit": 0.9925,
+      "full_hit": 0.6177,
+      "avg_tokens": 3787.7,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "bm25",
+      "label": "BM25",
+      "k": 2,
+      "recall": 0.4362,
+      "mrr": 0.7796,
+      "hit": 0.8404,
+      "full_hit": 0.1135,
+      "avg_tokens": 811.0,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "bm25",
+      "label": "BM25",
+      "k": 4,
+      "recall": 0.5722,
+      "mrr": 0.8095,
+      "hit": 0.9242,
+      "full_hit": 0.2554,
+      "avg_tokens": 1618.6,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "bm25",
+      "label": "BM25",
+      "k": 6,
+      "recall": 0.6498,
+      "mrr": 0.8164,
+      "hit": 0.9512,
+      "full_hit": 0.3503,
+      "avg_tokens": 2426.0,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "bm25",
+      "label": "BM25",
+      "k": 10,
+      "recall": 0.7418,
+      "mrr": 0.8221,
+      "hit": 0.9805,
+      "full_hit": 0.4674,
+      "avg_tokens": 4037.7,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "graph_ppr",
+      "label": "GraphRAG (PPR)",
+      "k": 2,
+      "recall": 0.261,
+      "mrr": 0.4503,
+      "hit": 0.5259,
+      "full_hit": 0.0576,
+      "avg_tokens": 802.5,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "graph_ppr",
+      "label": "GraphRAG (PPR)",
+      "k": 4,
+      "recall": 0.3823,
+      "mrr": 0.4949,
+      "hit": 0.6749,
+      "full_hit": 0.1441,
+      "avg_tokens": 1617.9,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "graph_ppr",
+      "label": "GraphRAG (PPR)",
+      "k": 6,
+      "recall": 0.4649,
+      "mrr": 0.509,
+      "hit": 0.753,
+      "full_hit": 0.2146,
+      "avg_tokens": 2429.4,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "graph_ppr",
+      "label": "GraphRAG (PPR)",
+      "k": 10,
+      "recall": 0.5792,
+      "mrr": 0.5185,
+      "hit": 0.8306,
+      "full_hit": 0.3251,
+      "avg_tokens": 4060.5,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "hybrid_vec_graph",
+      "label": "Hybrid (Vector + PPR)",
+      "k": 2,
+      "recall": 0.4449,
+      "mrr": 0.751,
+      "hit": 0.8173,
+      "full_hit": 0.1503,
+      "avg_tokens": 805.4,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "hybrid_vec_graph",
+      "label": "Hybrid (Vector + PPR)",
+      "k": 4,
+      "recall": 0.6036,
+      "mrr": 0.7841,
+      "hit": 0.9273,
+      "full_hit": 0.3095,
+      "avg_tokens": 1608.0,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "hybrid_vec_graph",
+      "label": "Hybrid (Vector + PPR)",
+      "k": 6,
+      "recall": 0.7005,
+      "mrr": 0.7907,
+      "hit": 0.9623,
+      "full_hit": 0.4297,
+      "avg_tokens": 2409.7,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "hybrid_vec_graph",
+      "label": "Hybrid (Vector + PPR)",
+      "k": 10,
+      "recall": 0.8084,
+      "mrr": 0.794,
+      "hit": 0.9898,
+      "full_hit": 0.5756,
+      "avg_tokens": 4002.8,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "hybrid_full",
+      "label": "Hybrid (Vec + BM25 + PPR)",
+      "k": 2,
+      "recall": 0.5003,
+      "mrr": 0.8051,
+      "hit": 0.8656,
+      "full_hit": 0.2013,
+      "avg_tokens": 812.5,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "hybrid_full",
+      "label": "Hybrid (Vec + BM25 + PPR)",
+      "k": 4,
+      "recall": 0.6675,
+      "mrr": 0.8294,
+      "hit": 0.945,
+      "full_hit": 0.3867,
+      "avg_tokens": 1628.0,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "hybrid_full",
+      "label": "Hybrid (Vec + BM25 + PPR)",
+      "k": 6,
+      "recall": 0.7643,
+      "mrr": 0.8352,
+      "hit": 0.9756,
+      "full_hit": 0.5131,
+      "avg_tokens": 2442.1,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "hybrid_full",
+      "label": "Hybrid (Vec + BM25 + PPR)",
+      "k": 10,
+      "recall": 0.8608,
+      "mrr": 0.8378,
+      "hit": 0.996,
+      "full_hit": 0.6594,
+      "avg_tokens": 4061.3,
+      "null_abstain_rate": 0.0,
+      "false_abstain_rate": 0.0
+    },
+    {
+      "method": "hybrid_opt",
+      "label": "Hybrid + Opt (compress + null-exit)",
+      "k": 2,
+      "recall": 0.4796,
+      "mrr": 0.7716,
+      "hit": 0.8302,
+      "full_hit": 0.1942,
+      "avg_tokens": 267.8,
+      "null_abstain_rate": 0.9502,
+      "false_abstain_rate": 0.0457
+    },
+    {
+      "method": "hybrid_opt",
+      "label": "Hybrid + Opt (compress + null-exit)",
+      "k": 4,
+      "recall": 0.6357,
+      "mrr": 0.7937,
+      "hit": 0.902,
+      "full_hit": 0.3667,
+      "avg_tokens": 539.9,
+      "null_abstain_rate": 0.9502,
+      "false_abstain_rate": 0.0457
+    },
+    {
+      "method": "hybrid_opt",
+      "label": "Hybrid + Opt (compress + null-exit)",
+      "k": 6,
+      "recall": 0.7262,
+      "mrr": 0.7992,
+      "hit": 0.9308,
+      "full_hit": 0.4825,
+      "avg_tokens": 811.2,
+      "null_abstain_rate": 0.9502,
+      "false_abstain_rate": 0.0457
+    },
+    {
+      "method": "hybrid_opt",
+      "label": "Hybrid + Opt (compress + null-exit)",
+      "k": 10,
+      "recall": 0.8204,
+      "mrr": 0.8018,
+      "hit": 0.9512,
+      "full_hit": 0.6244,
+      "avg_tokens": 1352.1,
+      "null_abstain_rate": 0.9502,
+      "false_abstain_rate": 0.0457
+    }
+  ],
+  "by_query_type_at_primary_k": {
+    "vector": {
+      "inference_query": 0.5116,
+      "comparison_query": 0.6363,
+      "temporal_query": 0.5926,
+      "null_abstain_rate": 0.0
+    },
+    "vector_diverse": {
+      "inference_query": 0.6651,
+      "comparison_query": 0.7891,
+      "temporal_query": 0.7564,
+      "null_abstain_rate": 0.0
+    },
+    "bm25": {
+      "inference_query": 0.5403,
+      "comparison_query": 0.743,
+      "temporal_query": 0.6661,
+      "null_abstain_rate": 0.0
+    },
+    "graph_ppr": {
+      "inference_query": 0.3033,
+      "comparison_query": 0.6081,
+      "temporal_query": 0.4808,
+      "null_abstain_rate": 0.0
+    },
+    "hybrid_vec_graph": {
+      "inference_query": 0.5639,
+      "comparison_query": 0.78,
+      "temporal_query": 0.775,
+      "null_abstain_rate": 0.0
+    },
+    "hybrid_full": {
+      "inference_query": 0.6641,
+      "comparison_query": 0.8413,
+      "temporal_query": 0.7913,
+      "null_abstain_rate": 0.0
+    },
+    "hybrid_opt": {
+      "inference_query": 0.6402,
+      "comparison_query": 0.7773,
+      "temporal_query": 0.7716,
+      "null_abstain_rate": 0.9502
+    }
+  },
+  "pareto_frontier_recall": [
+    {
+      "method": "hybrid_opt",
+      "k": 2,
+      "recall": 0.4796,
+      "tokens": 267.8
+    },
+    {
+      "method": "hybrid_opt",
+      "k": 4,
+      "recall": 0.6357,
+      "tokens": 539.9
+    },
+    {
+      "method": "hybrid_opt",
+      "k": 6,
+      "recall": 0.7262,
+      "tokens": 811.2
+    },
+    {
+      "method": "hybrid_opt",
+      "k": 10,
+      "recall": 0.8204,
+      "tokens": 1352.1
+    },
+    {
+      "method": "vector_diverse",
+      "k": 10,
+      "recall": 0.8363,
+      "tokens": 3787.7
+    },
+    {
+      "method": "hybrid_full",
+      "k": 10,
+      "recall": 0.8608,
+      "tokens": 4061.3
+    }
+  ]
+}

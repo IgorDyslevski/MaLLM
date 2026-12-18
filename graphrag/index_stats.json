@@ -1,0 +1,115 @@
+{
+  "articles": 609,
+  "chunks": 4407,
+  "chunk_words": 300,
+  "chunk_overlap": 48,
+  "total_corpus_words": 1063319,
+  "estimated_corpus_tokens": 1382315,
+  "llm_tokens_indexing": 0,
+  "estimated_llm_graphrag_tokens": 3455788,
+  "raw_entity_mentions": 115564,
+  "unique_entities_before_dedup": 27129,
+  "unique_entities_after_dedup": 25261,
+  "pruned_high_df_entities": 0,
+  "final_entities": 25261,
+  "total_nodes": 29668,
+  "total_edges": 103774,
+  "mention_edges": 84940,
+  "cooccur_edges": 18834,
+  "embedding_model": "microsoft/harrier-oss-v1-270m",
+  "embedding_dim": 640,
+  "storage_format": "NetworkX node-link JSON + float32 NumPy",
+  "embed_seconds": 107.69,
+  "total_index_seconds": 159.13,
+  "label_distribution": {
+    "PERSON": 9752,
+    "ORG": 7797,
+    "DATE": 3658,
+    "GPE": 1316,
+    "WORK_OF_ART": 671,
+    "NORP": 462,
+    "FAC": 448,
+    "PRODUCT": 417,
+    "LOC": 258,
+    "EVENT": 253,
+    "LAW": 180,
+    "SOURCE": 49
+  },
+  "top_entities": [
+    {
+      "name": "sporting news",
+      "label": "ORG",
+      "df": 781
+    },
+    {
+      "name": "techcrunch",
+      "label": "ORG",
+      "df": 604
+    },
+    {
+      "name": "polygon",
+      "label": "ORG",
+      "df": 445
+    },
+    {
+      "name": "nfl",
+      "label": "ORG",
+      "df": 437
+    },
+    {
+      "name": "amazon",
+      "label": "ORG",
+      "df": 365
+    },
+    {
+      "name": "ai",
+      "label": "GPE",
+      "df": 317
+    },
+    {
+      "name": "united states",
+      "label": "GPE",
+      "df": 269
+    },
+    {
+      "name": "apple",
+      "label": "ORG",
+      "df": 250
+    },
+    {
+      "name": "google",
+      "label": "ORG",
+      "df": 240
+    },
+    {
+      "name": "year",
+      "label": "DATE",
+      "df": 206
+    },
+    {
+      "name": "2023-10-10",
+      "label": "DATE",
+      "df": 204
+    },
+    {
+      "name": "2021",
+      "label": "DATE",
+      "df": 185
+    },
+    {
+      "name": "this season",
+      "label": "DATE",
+      "df": 178
+    },
+    {
+      "name": "guardian",
+      "label": "ORG",
+      "df": 155
+    },
+    {
+      "name": "2020",
+      "label": "DATE",
+      "df": 147
+    }
+  ]
+}

@@ -5,7 +5,8 @@ from psycopg import Error as DatabaseError
 from pydantic import ValidationError
 from sympy import SympifyError, sympify
 
-from src.config import DatabaseSettings
+from src.config import AgentSettings, DatabaseSettings
+from src.exceptions import AgentExecutionError, AgentUnavailableError
 from src.schemas import (
     EvaluateMathArgs,
     GetTaskResultArgs,
@@ -119,7 +120,7 @@ TOOL_DEFINITIONS: list[dict[str, object]] = [
         "function": {
             "name": "search_similar_tasks",
             "description": (
-                "RAG-поиск похожих прошлых задач в inference_results (TF-IDF) "
+                "Векторный RAG-поиск похожих прошлых задач в pgvector "
                 "с отметкой, исправлены ли они уже в training_feedback."
             ),
             "parameters": {
@@ -178,6 +179,7 @@ async def _run_tool(
     name: str,
     arguments: dict[str, str | int | float | bool],
     database: DatabaseSettings,
+    agent: AgentSettings,
 ) -> str:
     if name == "get_task_result":
         query = GetTaskResultArgs.model_validate(arguments)
@@ -214,6 +216,7 @@ async def _run_tool(
         similar = await find_similar_tasks(
             query=search_args.query,
             database=database,
+            settings=agent,
             exclude_task_id=search_args.exclude_task_id,
             top_k=search_args.top_k,
         )
@@ -226,6 +229,7 @@ async def execute_tool(
     name: str,
     raw_arguments: str,
     database: DatabaseSettings,
+    agent: AgentSettings,
 ) -> tuple[dict[str, str | int | float | bool], str]:
     """Выполнить вызов инструмента агента и вернуть аргументы и JSON-результат."""
     with get_tracer().start_as_current_span(f"agent.tool.{name}"):
@@ -234,7 +238,13 @@ async def execute_tool(
         except ValueError as exc:
             return {}, json.dumps({"error": str(exc)}, ensure_ascii=False)
         try:
-            output = await _run_tool(name, arguments, database)
-        except (ValidationError, ValueError, DatabaseError) as exc:
+            output = await _run_tool(name, arguments, database, agent)
+        except (
+            ValidationError,
+            ValueError,
+            DatabaseError,
+            AgentUnavailableError,
+            AgentExecutionError,
+        ) as exc:
             return arguments, json.dumps({"error": str(exc)}, ensure_ascii=False)
         return arguments, output

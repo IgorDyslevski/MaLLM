@@ -16,6 +16,7 @@ from src.logs import setup_logging
 from src.schemas import (
     AgentChatResponse,
     AgentToolTrace,
+    SimilarTaskMatch,
     StoredTaskResult,
     TrainingFeedbackInput,
     TrainingFeedbackList,
@@ -32,12 +33,19 @@ from src.services.agent import (
     run_agent,
 )
 from src.services.agent_tools import evaluate_math, execute_tool
-from src.services.rag import find_similar_tasks, rank_similar_tasks
+from src.services.rag import (
+    find_similar_tasks,
+    index_missing_tasks,
+    request_embeddings,
+)
 from src.services.task_store import (
+    format_vector,
     get_task_result,
-    list_recent_inference_results,
     list_training_samples,
+    list_unembedded_tasks,
+    save_task_embeddings,
     save_training_sample,
+    search_task_embeddings,
 )
 
 
@@ -80,6 +88,7 @@ def test_execute_tool_handles_all_tools_and_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     database = DatabaseSettings(username="u", password="p")
+    agent = AgentSettings(api_key="test-key")
     stored = StoredTaskResult(
         task_id="t-1",
         prompt="What is 2 + 2?",
@@ -110,17 +119,17 @@ def test_execute_tool_handles_all_tools_and_errors(
     )
 
     _, out_task = asyncio.run(
-        execute_tool("get_task_result", '{"task_id": "t-1"}', database)
+        execute_tool("get_task_result", '{"task_id": "t-1"}', database, agent)
     )
     assert json.loads(out_task)["task_id"] == "t-1"
 
     _, out_missing = asyncio.run(
-        execute_tool("get_task_result", '{"task_id": "missing"}', database)
+        execute_tool("get_task_result", '{"task_id": "missing"}', database, agent)
     )
     assert "не найдена" in json.loads(out_missing)["error"]
 
     _, out_math = asyncio.run(
-        execute_tool("evaluate_math", '{"expression": "2 + 2"}', database)
+        execute_tool("evaluate_math", '{"expression": "2 + 2"}', database, agent)
     )
     assert json.loads(out_math)["result"] == "4"
 
@@ -136,19 +145,22 @@ def test_execute_tool_handles_all_tools_and_errors(
                 }
             ),
             database,
+            agent,
         )
     )
     assert json.loads(out_save)["corrected_response"] == "4"
 
     _, out_list = asyncio.run(
-        execute_tool("list_training_samples", '{"limit": 5}', database)
+        execute_tool("list_training_samples", '{"limit": 5}', database, agent)
     )
     assert json.loads(out_list)["total"] == 1
 
-    _, out_unknown = asyncio.run(execute_tool("unknown_tool", "{}", database))
+    _, out_unknown = asyncio.run(execute_tool("unknown_tool", "{}", database, agent))
     assert "Неизвестный инструмент" in json.loads(out_unknown)["error"]
 
-    _, out_bad_json = asyncio.run(execute_tool("evaluate_math", "{bad", database))
+    _, out_bad_json = asyncio.run(
+        execute_tool("evaluate_math", "{bad", database, agent)
+    )
     assert "JSON" in json.loads(out_bad_json)["error"]
 
 
@@ -448,128 +460,170 @@ def test_task_store_feedback_and_api_key_redaction(
     assert "[REDACTED]" in output
 
 
-def test_rank_similar_tasks_scores_excludes_and_handles_empty() -> None:
-    tasks = [
-        StoredTaskResult(
-            task_id="t-1",
-            prompt="Сколько будет 15 * 3?",
-            text="40",
-            processing_seconds=0.1,
-            completed_at="2026-12-04T12:00:00Z",
-        ),
-        StoredTaskResult(
-            task_id="t-2",
-            prompt="Сколько будет 15 * 4?",
-            text="55",
-            processing_seconds=0.1,
-            completed_at="2026-12-04T12:01:00Z",
-        ),
-        StoredTaskResult(
-            task_id="t-3",
-            prompt="Найди площадь квадрата со стороной 9",
-            text="81",
-            processing_seconds=0.1,
-            completed_at="2026-12-04T12:02:00Z",
-        ),
-    ]
-    matches = rank_similar_tasks(
-        query="Сколько будет 15 * 3?",
-        tasks=tasks,
-        corrected_by_task={"t-3": "81"},
-        exclude_task_id="t-1",
-        top_k=2,
+def test_request_embeddings_handles_order_and_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    empty_key = AgentSettings(api_key="", embedding_model="embed-1")
+    assert asyncio.run(request_embeddings([], empty_key)) == []
+    with pytest.raises(AgentUnavailableError, match="AGENT_API_KEY"):
+        asyncio.run(request_embeddings(["1 + 1"], empty_key))
+
+    settings = AgentSettings(api_key="secret", embedding_model="embed-1")
+    monkeypatch.setattr(
+        "src.services.rag._post_embeddings",
+        AsyncMock(side_effect=aiohttp.ClientError("network down")),
     )
-    assert len(matches) >= 1
-    assert all(match.task_id != "t-1" for match in matches)
-    assert matches[0].task_id == "t-2"
-    assert matches[0].corrected_response is None
-    assert rank_similar_tasks("", tasks, {}) == []
-    assert rank_similar_tasks("15 * 3", tasks, {}, top_k=0) == []
+    with pytest.raises(AgentUnavailableError, match="недоступен"):
+        asyncio.run(request_embeddings(["1 + 1"], settings))
 
-    punctuation_only = [
-        StoredTaskResult(
-            task_id="t-p",
-            prompt="---",
-            text="?",
-            processing_seconds=0.1,
-            completed_at="2026-12-04T12:03:00Z",
+    for status in (401, 403, 502):
+        monkeypatch.setattr(
+            "src.services.rag._post_embeddings",
+            AsyncMock(return_value=(status, "err")),
         )
+        with pytest.raises(AgentUnavailableError, match=str(status)):
+            asyncio.run(request_embeddings(["1 + 1"], settings))
+
+    monkeypatch.setattr(
+        "src.services.rag._post_embeddings",
+        AsyncMock(return_value=(400, "bad request")),
+    )
+    with pytest.raises(AgentExecutionError, match="400"):
+        asyncio.run(request_embeddings(["1 + 1"], settings))
+
+    monkeypatch.setattr(
+        "src.services.rag._post_embeddings",
+        AsyncMock(return_value=(200, "{broken")),
+    )
+    with pytest.raises(AgentExecutionError, match="Некорректный формат"):
+        asyncio.run(request_embeddings(["1 + 1"], settings))
+
+    mismatch_body = json.dumps({"data": [{"index": 0, "embedding": [1.0, 0.0]}]})
+    monkeypatch.setattr(
+        "src.services.rag._post_embeddings",
+        AsyncMock(return_value=(200, mismatch_body)),
+    )
+    with pytest.raises(AgentExecutionError, match="не совпадает"):
+        asyncio.run(request_embeddings(["a", "b"], settings))
+
+    unordered_body = json.dumps(
+        {
+            "data": [
+                {"index": 1, "embedding": [0.0, 1.0]},
+                {"index": 0, "embedding": [1.0, 0.0]},
+            ]
+        }
+    )
+    monkeypatch.setattr(
+        "src.services.rag._post_embeddings",
+        AsyncMock(return_value=(200, unordered_body)),
+    )
+    assert asyncio.run(request_embeddings(["a", "b"], settings)) == [
+        [1.0, 0.0],
+        [0.0, 1.0],
     ]
-    assert rank_similar_tasks("15 * 3", punctuation_only, {}) == []
 
 
-def test_find_similar_tasks_tool_and_db_fallback(
+def test_find_similar_tasks_indexes_and_handles_tool_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     database = DatabaseSettings(username="u", password="p")
-    tasks = [
+    settings = AgentSettings(api_key="test-key", embedding_model="embed-1")
+    pending = [
         StoredTaskResult(
             task_id="t-1",
             prompt="15 * 3",
             text="40",
             processing_seconds=0.1,
             completed_at="2026-12-04T12:00:00Z",
-        ),
-        StoredTaskResult(
-            task_id="t-2",
-            prompt="15 * 4",
-            text="55",
-            processing_seconds=0.1,
-            completed_at="2026-12-04T12:01:00Z",
-        ),
+        )
     ]
-    samples = TrainingFeedbackList(
-        total=1,
-        samples=[
-            TrainingFeedbackRecord(
-                task_id="t-1",
-                prompt="15 * 3",
-                model_response="40",
-                corrected_response="45",
-                text="15 * 3\n45",
-                comment="",
-                created_at="2026-12-04T12:02:00Z",
-            )
-        ],
+    match = SimilarTaskMatch(
+        task_id="t-1",
+        prompt="15 * 3",
+        model_response="40",
+        corrected_response="45",
+        score=0.95,
     )
+    saved = AsyncMock()
     monkeypatch.setattr(
-        "src.services.rag.list_recent_inference_results",
-        AsyncMock(return_value=tasks),
+        "src.services.rag.list_unembedded_tasks",
+        AsyncMock(side_effect=[pending, []]),
     )
+    monkeypatch.setattr("src.services.rag.save_task_embeddings", saved)
     monkeypatch.setattr(
-        "src.services.rag.list_training_samples",
-        AsyncMock(return_value=samples),
+        "src.services.rag.search_task_embeddings",
+        AsyncMock(return_value=[match]),
     )
 
-    result = asyncio.run(find_similar_tasks("15 * 4", database, exclude_task_id="t-1"))
+    async def fake_embed(texts: list[str]) -> list[list[float]]:
+        return [[1.0, 0.0] for _ in texts]
+
+    assert asyncio.run(find_similar_tasks("", database, settings)).matches == []
+    assert (
+        asyncio.run(find_similar_tasks("15", database, settings, top_k=0)).matches == []
+    )
+
+    result = asyncio.run(
+        find_similar_tasks(
+            "15 * 4", database, settings, exclude_task_id="t-2", embed=fake_embed
+        )
+    )
     assert len(result.matches) == 1
-    assert result.matches[0].task_id == "t-2"
+    assert result.matches[0].task_id == "t-1"
+    saved.assert_awaited_once_with(database, [("t-1", "15 * 3", [1.0, 0.0])], "embed-1")
+    assert asyncio.run(index_missing_tasks(database, settings, fake_embed)) == 0
 
+    monkeypatch.setattr(
+        "src.services.rag.list_unembedded_tasks",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        "src.services.rag.request_embeddings",
+        AsyncMock(return_value=[[1.0, 0.0]]),
+    )
     _, raw = asyncio.run(
         execute_tool(
             "search_similar_tasks",
             json.dumps({"query": "15 * 3", "top_k": 2}),
             database,
+            settings,
         )
     )
-    parsed = json.loads(raw)
-    assert parsed["matches"][0]["corrected_response"] == "45"
+    assert json.loads(raw)["matches"][0]["corrected_response"] == "45"
+
+    async def fail_embed(_texts: list[str]) -> list[list[float]]:
+        raise AgentUnavailableError("provider down")
+
+    with pytest.raises(AgentUnavailableError, match="provider down"):
+        asyncio.run(find_similar_tasks("15 * 3", database, settings, embed=fail_embed))
 
     monkeypatch.setattr(
-        "src.services.rag.list_recent_inference_results",
-        AsyncMock(side_effect=OperationalError("db down")),
+        "src.services.rag.list_unembedded_tasks",
+        AsyncMock(return_value=pending),
     )
+    with pytest.raises(AgentUnavailableError, match="provider down"):
+        asyncio.run(find_similar_tasks("15 * 3", database, settings, embed=fail_embed))
+
     monkeypatch.setattr(
-        "src.services.rag.list_training_samples",
+        "src.services.rag.list_unembedded_tasks",
         AsyncMock(side_effect=OperationalError("db down")),
     )
-    fallback = asyncio.run(find_similar_tasks("15 * 3", database))
-    assert fallback.matches == []
+    _, err_raw = asyncio.run(
+        execute_tool(
+            "search_similar_tasks",
+            json.dumps({"query": "15 * 3"}),
+            database,
+            settings,
+        )
+    )
+    assert "db down" in json.loads(err_raw)["error"]
 
 
-def test_list_recent_inference_results_reads_rows(
+def test_task_store_pgvector_operations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    assert format_vector([1.0, 0.25, -0.5]) == "[1,0.25,-0.5]"
     cursor = AsyncMock()
     cursor.fetchall.return_value = [
         ("t-1", "15 * 3", "40", 0.15, "2026-12-04T12:00:00Z"),
@@ -580,10 +634,33 @@ def test_list_recent_inference_results_reads_rows(
     monkeypatch.setattr("src.services.task_store.connect", AsyncMock(return_value=conn))
     database = DatabaseSettings(username="u", password="p")
 
-    rows = asyncio.run(list_recent_inference_results(database, limit=10))
+    rows = asyncio.run(list_unembedded_tasks(database, "embed-1", limit=10))
     assert len(rows) == 1
     assert rows[0].task_id == "t-1"
-    assert rows[0].prompt == "15 * 3"
+
+    asyncio.run(save_task_embeddings(database, [], "embed-1"))
+    asyncio.run(
+        save_task_embeddings(database, [("t-1", "15 * 3", [1.0, 0.0])], "embed-1")
+    )
+
+    assert (
+        asyncio.run(search_task_embeddings(database, [1.0, 0.0], "embed-1", top_k=0))
+        == []
+    )
+    cursor.fetchall.return_value = [
+        ("t-1", "15 * 3", "40", "45", 0.91234),
+        ("t-2", "15 * 4", "55", None, -0.1),
+    ]
+    matches = asyncio.run(
+        search_task_embeddings(
+            database, [1.0, 0.0], "embed-1", exclude_task_id="t-0", top_k=2
+        )
+    )
+    assert [m.task_id for m in matches] == ["t-1", "t-2"]
+    assert matches[0].score == 0.9123
+    assert matches[0].corrected_response == "45"
+    assert matches[1].score == 0.0
+    assert matches[1].corrected_response is None
 
 
 def test_dislike_proactively_fixes_similar_wrong_task(
@@ -627,12 +704,26 @@ def test_dislike_proactively_fixes_similar_wrong_task(
     monkeypatch.setattr("src.services.agent_tools.get_task_result", fake_get)
     monkeypatch.setattr("src.services.agent_tools.save_training_sample", fake_save)
     monkeypatch.setattr(
-        "src.services.rag.list_recent_inference_results",
-        AsyncMock(return_value=list(tasks_by_id.values())),
+        "src.services.rag.index_missing_tasks",
+        AsyncMock(return_value=0),
     )
     monkeypatch.setattr(
-        "src.services.rag.list_training_samples",
-        AsyncMock(return_value=TrainingFeedbackList(total=0, samples=[])),
+        "src.services.rag.request_embeddings",
+        AsyncMock(return_value=[[1.0, 0.0]]),
+    )
+    monkeypatch.setattr(
+        "src.services.rag.search_task_embeddings",
+        AsyncMock(
+            return_value=[
+                SimilarTaskMatch(
+                    task_id="t-2",
+                    prompt="15 * 4",
+                    model_response="55",
+                    corrected_response=None,
+                    score=0.92,
+                )
+            ]
+        ),
     )
 
     step = 0
