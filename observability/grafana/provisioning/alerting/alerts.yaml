@@ -1,0 +1,117 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: mallm-pipeline-alerts
+    folder: MaLLM
+    interval: 10s
+    rules:
+      - uid: mallm-queue-high-utilization
+        title: Queue High Utilization (>90%)
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              expr: max(rabbitmq_queue_messages_ready{queue="mallm.inference"}) / clamp_min(max(mallm_queue_capacity_ratio{queue="mallm.inference"}), 1)
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              type: reduce
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              type: threshold
+              conditions:
+                - evaluator:
+                    params:
+                      - 0.9
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - B
+                  reducer:
+                    type: last
+                  type: query
+              refId: C
+        noDataState: OK
+        execErrState: Error
+        for: 1m
+        annotations:
+          summary: "Очередь mallm.inference заполнена более чем на 90%"
+          description: "Готовые сообщения превышают 90% от x-max-length дольше 1 минуты."
+        labels:
+          severity: warning
+
+      - uid: mallm-dlq-messages-present
+        title: Messages in DLQ
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              expr: max(rabbitmq_queue_messages_ready{queue="mallm.inference.dlq"})
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              type: reduce
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              type: threshold
+              conditions:
+                - evaluator:
+                    params:
+                      - 0
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - B
+                  reducer:
+                    type: last
+                  type: query
+              refId: C
+        noDataState: OK
+        execErrState: Error
+        for: 20s
+        annotations:
+          summary: "В очереди mallm.inference.dlq появились сообщения"
+          description: "Обработка задачи исчерпала попытки и была переведена в DLQ."
+        labels:
+          severity: critical

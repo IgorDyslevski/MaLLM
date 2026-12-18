@@ -234,3 +234,94 @@ class RegistryResult(BaseModel):
     champion: RegisteredVersion
     candidate: RegisteredVersion
     checks: list[AliasCheck]
+
+
+class StoredTaskResult(BaseModel):
+    task_id: str
+    prompt: str
+    text: str
+    processing_seconds: float = Field(ge=0)
+    completed_at: str
+
+
+class DislikeRequest(BaseModel):
+    comment: str = Field(default="", max_length=500)
+
+
+class AgentChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+class AgentToolTrace(BaseModel):
+    name: str
+    arguments: dict[str, str | int | float | bool]
+    output: str
+
+
+class AgentChatResponse(BaseModel):
+    reply: str
+    tool_calls: list[AgentToolTrace]
+
+
+class TrainingFeedbackInput(BaseModel):
+    task_id: str = Field(min_length=1, max_length=128)
+    prompt: str = Field(min_length=1)
+    model_response: str
+    corrected_response: str = Field(min_length=1, max_length=120)
+    comment: str = Field(default="", max_length=500)
+
+    @model_validator(mode="after")
+    def validate_single_line_response(self) -> Self:
+        cleaned = self.corrected_response.strip()
+        if not cleaned or "\n" in cleaned or "\r" in cleaned or "```" in cleaned:
+            raise ValueError(
+                "Ответ для выборки должен быть одной короткой строкой без Markdown"
+            )
+        self.corrected_response = cleaned
+        return self
+
+
+class TrainingFeedbackRecord(BaseModel):
+    task_id: str
+    prompt: str
+    model_response: str
+    corrected_response: str
+    text: str
+    comment: str
+    created_at: str
+
+
+class TrainingFeedbackList(BaseModel):
+    total: int = Field(ge=0)
+    samples: list[TrainingFeedbackRecord]
+
+
+class EvaluateMathArgs(BaseModel):
+    expression: str = Field(min_length=1, max_length=200)
+
+
+class GetTaskResultArgs(BaseModel):
+    task_id: str = Field(min_length=1, max_length=128)
+
+
+class ListTrainingSamplesArgs(BaseModel):
+    limit: int = Field(default=10, ge=1, le=50)
+
+
+class SearchSimilarTasksArgs(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+    exclude_task_id: str | None = Field(default=None, max_length=128)
+    top_k: int = Field(default=5, ge=1, le=10)
+
+
+class SimilarTaskMatch(BaseModel):
+    task_id: str
+    prompt: str
+    model_response: str
+    corrected_response: str | None = None
+    score: float = Field(ge=0.0)
+
+
+class SimilarTasksResult(BaseModel):
+    query: str
+    matches: list[SimilarTaskMatch] = Field(default_factory=list)
